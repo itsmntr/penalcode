@@ -15,8 +15,8 @@ const PASAL = {
   "(4)38": { nama: "First Degree Possession of Illegal Laundry Card", cv: true },
   "(6)00": { nama: "Misdemeanor Possession of Schedule I Controlled Substances", fine: 2000, sentence: 15 },
   "(6)01": { nama: "Felony Possession of Schedule I Controlled Substances", fine: 3000, sentence: 20 },
-  "(6)02": { nama: "Misdemeanor Possession of Schedule II Controlled Substances", fine: 5000, sentence: 35 },
-  "(6)03": { nama: "Felony Possession of Schedule II Controlled Substances", fine: 10000, sentence: 50 },
+  "(6)02": { nama: "Misdemeanor Possession of a Schedule II Controlled Substances", fine: 5000, sentence: 35 },
+  "(6)03": { nama: "Felony Possession of a Schedule II Controlled Substances", fine: 10000, sentence: 50 },
   "(6)04": { nama: "Drug Smuggling", fine: 50000, sentence: 130 },
   "(6)05": { nama: "Drug Trafficking", cv: true },
   "(6)07A": { nama: "Possession of Drug Paraphernalia", fine: 20000, sentence: 50 },
@@ -41,6 +41,7 @@ const PASAL = {
   "(7)45": { nama: "Misdemeanor Unlawful Possession of Weapon Component", fine: 5000, sentence: 25 },
   "(7)46": { nama: "Felony Unlawful Possession of Weapon Component", fine: 7000, sentence: 30 },
   "(7)48": { nama: "Ammunition Smuggling", cv: true },
+  "(7)49": { nama: "Usage of Suppressor", fine: 5000, sentence: 20 },
   "(8)31": { nama: "Possession of Nitrous Oxide", fine: 2500, sentence: 20 },
   "(8)33": { nama: "Unlawful Possession of an Illegal Racing Device", fine: 3570, sentence: 20 },
 };
@@ -71,6 +72,7 @@ const EVIDENCE = [
     pasal: q => pilih(q, [[9, "(7)43"], [Infinity, "(7)44"]]) },
   { id: "comp", kat: "Senjata & Amunisi", nama: "Komponen senjata", satuan: "unit",
     pasal: q => pilih(q, [[19, "(7)45"], [Infinity, "(7)46"]]) },
+  { id: "supp", kat: "Senjata & Amunisi", nama: "Suppressor (terpasang pada senjata)", satuan: "buah", pasal: stack("(7)49") },
   { id: "destr", kat: "Senjata & Amunisi", nama: "Destructive device (bom pipa, granat, dll.)", satuan: "unit", pasal: stack("(7)10") },
 
   { id: "money", kat: "Uang & Barang", nama: "Uang merah (illegal money)", satuan: "$",
@@ -80,7 +82,7 @@ const EVIDENCE = [
   { id: "stolen", kat: "Uang & Barang", nama: "Barang curian / hasil rampokan (bukan uang merah)", satuan: "jenis", pasal: stack("(3)10") },
   { id: "stolenid", kat: "Uang & Barang", nama: "ID curian", satuan: "buah", pasal: stack("(3)11") },
   { id: "insignia", kat: "Uang & Barang", nama: "Lencana/seragam/ID aparat tanpa hak", satuan: "buah", pasal: stack("(4)34") },
-  { id: "hack", kat: "Uang & Barang", nama: "Hacking device (Lockpick, Green Card, dll.)", satuan: "buah", pasal: stack("(7)09") },
+  { id: "hack", kat: "Uang & Barang", nama: "Hacking device (Lockpick, Green Card, dll.)", satuan: "buah", pasal: () => [["(7)09", 1]] },
 
   { id: "nos", kat: "Kendaraan", nama: "Nitrous oxide", satuan: "tabung", pasal: stack("(8)31") },
   { id: "race", kat: "Kendaraan", nama: "Perangkat balap ilegal (pembatas kecepatan dilepas, dll.)", satuan: "buah", pasal: stack("(8)33") },
