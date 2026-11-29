@@ -21,6 +21,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans
 .isi{min-width:0}
 main{max-width:1100px;margin:0 auto;padding:24px;display:grid;gap:16px}
 @media(min-width:1000px){main{grid-template-columns:1fr 380px;align-items:start}aside{position:sticky;top:24px}}
+.galat{margin:0;padding:12px 16px;background:var(--bad);color:#121316;font-weight:600}
+.kiri{display:grid;gap:16px;min-width:0}
+details{border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:12px 0;color:var(--soft-ink);font-weight:600}
+.cek small{display:block;color:var(--mute)}
 .satu{grid-template-columns:1fr!important}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
 .card h1{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 12px;font-weight:600}
@@ -72,11 +77,18 @@ main{padding:16px}
 </nav>
 <div class="isi">
 <main id="p-pasal">
+  <div class="kiri">
   <section class="card">
     <h1>Evidence yang dibawa suspect</h1>
     <input type="search" id="cari" placeholder="Cari evidence..." autocomplete="off">
     <div id="daftar"></div>
   </section>
+  <section class="card">
+    <h1>Pasal lain (centang manual)</h1>
+    <input type="search" id="cari-pasal" placeholder="Cari pasal atau kode..." autocomplete="off">
+    <div id="manual"></div>
+  </section>
+  </div>
   <aside class="card">
     <h1>Pasal yang dikenakan <button class="reset" id="reset">Reset</button></h1>
     <ul id="hasil" aria-live="polite"></ul>
@@ -108,10 +120,15 @@ main{padding:16px}
 </main>
 </div>
 </div>
-<script src="data.js?v=3"></script>
+<script src="data.js?v=5"></script>
 <script>
 const $ = s => document.querySelector(s);
+if (typeof SEMUA === "undefined") {
+  document.body.insertAdjacentHTML("afterbegin", '<p class="galat">data.js belum versi terbaru. Upload ulang data.js ke repo, lalu refresh dengan Ctrl+Shift+R.</p>');
+  throw new Error("data.js lama");
+}
 const jml = {};
+const manual = new Set();
 const rp = n => "$" + n.toLocaleString("id-ID");
 
 function gambarDaftar(q = "") {
@@ -125,12 +142,27 @@ function gambarDaftar(q = "") {
     ).join("")).join("") || '<p class="empty">Tidak ada yang cocok.</p>';
 }
 
+const kunci = id => { const [, t, n, l] = id.match(/\((\d+)\)(\d+)([A-Z]?)/); return t * 1e5 + n * 10 + (l ? l.charCodeAt(0) - 64 : 0); };
+function gambarManual(q = "") {
+  const c = q.toLowerCase(), grup = {};
+  Object.entries(SEMUA)
+    .filter(([id, p]) => (id + " " + p.nama).toLowerCase().includes(c))
+    .sort((a, b) => kunci(a[0]) - kunci(b[0]))
+    .forEach(e => (grup[e[0].match(/\((\d+)\)/)[1]] ||= []).push(e));
+  $("#manual").innerHTML = Object.entries(grup).map(([t, list]) =>
+    `<details${c ? " open" : ""}><summary>${t}. ${JUDUL[t]} (${list.length})</summary>` +
+    list.map(([id, p]) => `<label class="cek"><input type="checkbox" data-id="${id}"${manual.has(id) ? " checked" : ""}>` +
+      `<span>${id} ${p.nama}<small>${p.cv ? "Court Verdict" : `${rp(p.fine)} · ${p.sentence} ${SATUAN_SENTENCE}`}</small></span></label>`).join("") +
+    `</details>`).join("") || '<p class="empty">Tidak ada yang cocok.</p>';
+}
+
 function hitung() {
   const peta = new Map();
   const tambah = ([id, n]) => peta.set(id, (peta.get(id) || 0) + n);
   EVIDENCE.forEach(e => jml[e.id] > 0 && e.pasal(jml[e.id]).forEach(tambah));
   TOTAL(jml).forEach(tambah);
-  return [...peta].map(([id, n]) => ({ id, n, ...PASAL[id] }));
+  manual.forEach(id => peta.has(id) || tambah([id, 1]));
+  return [...peta].map(([id, n]) => ({ id, n, ...SEMUA[id] }));
 }
 
 function gambarHasil() {
@@ -155,8 +187,17 @@ $("#daftar").addEventListener("input", e => {
   gambarHasil();
 });
 $("#cari").addEventListener("input", e => gambarDaftar(e.target.value));
+$("#cari-pasal").addEventListener("input", e => gambarManual(e.target.value));
+$("#manual").addEventListener("change", e => {
+  const id = e.target.dataset.id;
+  if (!id) return;
+  e.target.checked ? manual.add(id) : manual.delete(id);
+  gambarHasil();
+});
 $("#reset").addEventListener("click", () => {
   Object.keys(jml).forEach(k => delete jml[k]);
+  manual.clear();
+  gambarManual($("#cari-pasal").value);
   gambarDaftar($("#cari").value);
   gambarHasil();
 });
@@ -173,6 +214,7 @@ $("#salin").addEventListener("click", async e => {
 
 $("#p-pasal .total").addEventListener("click", () => $("#hasil").scrollIntoView({ behavior: "smooth" }));
 gambarDaftar();
+gambarManual();
 gambarHasil();
 
 const cek = {};
