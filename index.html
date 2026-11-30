@@ -83,8 +83,7 @@ main{padding:16px}
     <div id="daftar"></div>
   </section>
   <section class="card">
-    <h1>Pasal lain (centang manual)</h1>
-    <input type="search" id="cari-pasal" placeholder="Cari pasal atau kode..." autocomplete="off">
+    <h1>Tindakan suspect (centang jika dilakukan)</h1>
     <div id="manual"></div>
   </section>
   </div>
@@ -119,7 +118,646 @@ main{padding:16px}
 </main>
 </div>
 </div>
-<script src="data.js?v=4"></script>
+<script>
+// Sumber: Penal Code ucup-meletup.site (fine/sentence) + Penal Code Quick Reference pamanahrasa.github.io/lspdnote (ambang jumlah)
+const SATUAN_SENTENCE = "bulan";
+
+// cv: true = Court Verdict (tidak masuk total fine/sentence)
+const PASAL = {
+  "(3)10": { nama: "Possession of Stolen Goods", fine: 3500, sentence: 15 },
+  "(3)11": { nama: "Possession of a Stolen Identification", fine: 7000, sentence: 5 },
+  "(4)09": { nama: "First Degree Possession of Illegal Money", cv: true },
+  "(4)32": { nama: "Second Degree Possession of Illegal Money", fine: 60000, sentence: 70 },
+  "(4)33": { nama: "Third Degree Possession of Illegal Money", fine: 35000, sentence: 50 },
+  "(4)34": { nama: "Unlawful Possession of State Insignia", fine: 32000, sentence: 12 },
+  "(4)35": { nama: "Minor Possession of Illegal Money", fine: 15000, sentence: 10 },
+  "(4)36": { nama: "Third Degree Possession of Illegal Laundry Card", fine: 30000, sentence: 20 },
+  "(4)37": { nama: "Second Degree Possession of Illegal Laundry Card", fine: 60000, sentence: 30 },
+  "(4)38": { nama: "First Degree Possession of Illegal Laundry Card", cv: true },
+  "(6)00": { nama: "Misdemeanor Possession of Schedule I Controlled Substances", fine: 2000, sentence: 15 },
+  "(6)01": { nama: "Felony Possession of Schedule I Controlled Substances", fine: 3000, sentence: 20 },
+  "(6)02": { nama: "Misdemeanor Possession of a Schedule II Controlled Substances", fine: 5000, sentence: 35 },
+  "(6)03": { nama: "Felony Possession of a Schedule II Controlled Substances", fine: 10000, sentence: 50 },
+  "(6)04": { nama: "Drug Smuggling", fine: 50000, sentence: 130 },
+  "(6)05": { nama: "Drug Trafficking", cv: true },
+  "(6)07A": { nama: "Possession of Drug Paraphernalia", fine: 20000, sentence: 50 },
+  "(6)07B": { nama: "Possession of Drug Paraphernalia (berat, 10 item atau lebih)", cv: true },
+  "(6)08": { nama: "Distribution of a Controlled Substance", fine: 20000, sentence: 100, catatan: "Dasar: total narkotika di atas 800 gram" },
+  "(6)10": { nama: "Unlawful Possession of Poppy", fine: 5000, sentence: 15 },
+  "(6)11": { nama: "Felony Possession of Poppy", fine: 15000, sentence: 80 },
+  "(6)12": { nama: "Aggravated Possession of Poppy", cv: true },
+  "(7)03": { nama: "Criminal Possession of a Firearm [Class 1]", fine: 1200, sentence: 12 },
+  "(7)04": { nama: "Criminal Possession of a Firearm [Class 2]", fine: 30600, sentence: 45 },
+  "(7)05": { nama: "Criminal Possession of a Firearm [Class 3]", fine: 85000, sentence: 60 },
+  "(7)06": { nama: "Criminal Possession of a Government-Issue Firearm", fine: 30000, sentence: 100 },
+  "(7)07": { nama: "Criminal Possession of a Government Issued Baton", fine: 200, sentence: 5 },
+  "(7)08": { nama: "Criminal Possession of a Government Issued Taser", fine: 1000, sentence: 15 },
+  "(7)09": { nama: "Possession of Unauthorized Device (Hacking Device)", fine: 1000, sentence: 10 },
+  "(7)10": { nama: "Possession of Destructive Devices", fine: 800, sentence: 10 },
+  "(7)19": { nama: "Unlawful Possession of Ammunition", fine: 345, sentence: 5 },
+  "(7)20": { nama: "Illegal Distribution of Ammunition", fine: 1460, sentence: 12 },
+  "(7)36": { nama: "Weapon Smuggling", cv: true, catatan: "Dasar: lebih dari 8 pucuk senjata" },
+  "(7)43": { nama: "Misdemeanor Possession of Bulletproof Vest", fine: 3280, sentence: 25 },
+  "(7)44": { nama: "Felony Possession of Bulletproof Vest", cv: true },
+  "(7)45": { nama: "Misdemeanor Unlawful Possession of Weapon Component", fine: 5000, sentence: 25 },
+  "(7)46": { nama: "Felony Unlawful Possession of Weapon Component", fine: 7000, sentence: 30 },
+  "(7)48": { nama: "Ammunition Smuggling", cv: true },
+  "(7)49": { nama: "Usage of Suppressor", fine: 5000, sentence: 20 },
+  "(8)31": { nama: "Possession of Nitrous Oxide", fine: 2500, sentence: 20 },
+  "(8)33": { nama: "Unlawful Possession of an Illegal Racing Device", fine: 3570, sentence: 20 },
+};
+
+// pasal(q) mengembalikan [[idPasal, jumlahStack], ...] untuk jumlah q yang ditemukan
+const pilih = (q, tingkat) => [[tingkat.find(([maks]) => q <= maks)[1], 1]];
+const stack = id => q => [[id, q]];
+
+const EVIDENCE = [
+  { id: "sch1", kat: "Narkotika", nama: "Schedule I (Weed Bag, Opium Bag)", satuan: "gram",
+    pasal: q => pilih(q, [[60, "(6)00"], [Infinity, "(6)01"]]) },
+  { id: "sch2", kat: "Narkotika", nama: "Schedule II (Meth Bag, Cocaine)", satuan: "gram",
+    pasal: q => pilih(q, [[100, "(6)02"], [Infinity, "(6)03"]]) },
+  { id: "para", kat: "Narkotika", nama: "Alat produksi narkotika (Meth Oven/Table, Bagging Table, Baggy, Planting Pot, Seed, Weed, Phos, Pseudo, Acid, Liquid Meth, Meth)", satuan: "item",
+    pasal: q => pilih(q, [[9, "(6)07A"], [Infinity, "(6)07B"]]) },
+  { id: "poppy", kat: "Narkotika", nama: "Tanaman poppy", satuan: "kg",
+    pasal: q => q <= 100 ? [] : pilih(q, [[199, "(6)10"], [300, "(6)11"], [Infinity, "(6)12"]]) },
+
+  { id: "fw1", kat: "Senjata & Amunisi", nama: "Firearm Class 1 (Pistol .50, Ceramic Pistol, X17, Machine Pistol, dll.)", satuan: "pucuk", pasal: stack("(7)03") },
+  { id: "fw2", kat: "Senjata & Amunisi", nama: "Firearm Class 2 (SMG, Micro SMG, Pump Shotgun, Sawn Off, Navy Revolver, dll.)", satuan: "pucuk", pasal: stack("(7)04") },
+  { id: "fw3", kat: "Senjata & Amunisi", nama: "Firearm Class 3 (Assault Rifle, Carbine, AK47, dll.)", satuan: "pucuk", pasal: stack("(7)05") },
+  { id: "govfw", kat: "Senjata & Amunisi", nama: "Senjata api milik pemerintah/LEO", satuan: "pucuk", pasal: stack("(7)06") },
+  { id: "baton", kat: "Senjata & Amunisi", nama: "Baton milik pemerintah", satuan: "buah", pasal: stack("(7)07") },
+  { id: "taser", kat: "Senjata & Amunisi", nama: "Taser milik pemerintah", satuan: "buah", pasal: stack("(7)08") },
+  { id: "ammo", kat: "Senjata & Amunisi", nama: "Amunisi (total semua jenis)", satuan: "butir",
+    pasal: q => pilih(q, [[300, "(7)19"], [2000, "(7)20"], [Infinity, "(7)48"]]) },
+  { id: "vest", kat: "Senjata & Amunisi", nama: "Bulletproof vest", satuan: "buah",
+    pasal: q => pilih(q, [[9, "(7)43"], [Infinity, "(7)44"]]) },
+  { id: "comp", kat: "Senjata & Amunisi", nama: "Komponen senjata", satuan: "unit",
+    pasal: q => pilih(q, [[19, "(7)45"], [Infinity, "(7)46"]]) },
+  { id: "supp", kat: "Senjata & Amunisi", nama: "Suppressor (terpasang pada senjata)", satuan: "buah", pasal: stack("(7)49") },
+  { id: "destr", kat: "Senjata & Amunisi", nama: "Destructive device (bom pipa, granat, dll.)", satuan: "unit", pasal: stack("(7)10") },
+
+  { id: "money", kat: "Uang & Barang", nama: "Uang merah (illegal money)", satuan: "$",
+    pasal: q => pilih(q, [[49999, "(4)35"], [149999, "(4)33"], [399999, "(4)32"], [Infinity, "(4)09"]]) },
+  { id: "laundry", kat: "Uang & Barang", nama: "Kartu laundry ilegal", satuan: "kartu",
+    pasal: q => pilih(q, [[10, "(4)36"], [39, "(4)37"], [Infinity, "(4)38"]]) },
+  { id: "stolen", kat: "Uang & Barang", nama: "Barang curian / hasil rampokan (bukan uang merah)", satuan: "jenis", pasal: stack("(3)10") },
+  { id: "stolenid", kat: "Uang & Barang", nama: "ID curian", satuan: "buah", pasal: stack("(3)11") },
+  { id: "insignia", kat: "Uang & Barang", nama: "Lencana/seragam/ID aparat tanpa hak", satuan: "buah", pasal: stack("(4)34") },
+  { id: "hack", kat: "Uang & Barang", nama: "Hacking device (Lockpick, Green Card, dll.)", satuan: "buah", pasal: () => [["(7)09", 1]] },
+
+  { id: "nos", kat: "Kendaraan", nama: "Nitrous oxide", satuan: "tabung", pasal: stack("(8)31") },
+  { id: "race", kat: "Kendaraan", nama: "Perangkat balap ilegal (pembatas kecepatan dilepas, dll.)", satuan: "buah", pasal: stack("(8)33") },
+];
+
+// Pasal tambahan dari total gabungan beberapa evidence
+const TOTAL = q => {
+  const narko = (q.sch1 || 0) + (q.sch2 || 0);
+  const senjata = (q.fw1 || 0) + (q.fw2 || 0) + (q.fw3 || 0) + (q.govfw || 0);
+  const hasil = [];
+  if (narko >= 4000) hasil.push(["(6)05", 1]);
+  else if (narko >= 2000) hasil.push(["(6)04", 1]);
+  else if (narko > 800) hasil.push(["(6)08", 1]);
+  if (senjata > 8) hasil.push(["(7)36", 1]);
+  return hasil;
+};
+
+// Prosedur Release Vehicle (handbook LSPD)
+const BIAYA_RELEASE = 5000;
+const LANGKAH_RELEASE = [
+  "Minta ID warga dan plate number kendaraan",
+  "Cross-check riwayat dan catatan kriminal warga, riwayat dan catatan khusus kendaraan di MDT dan Website Putih (Impound Police)",
+  "Baca NOTES di profile warga, profile kendaraan, MDT, dan arsip website",
+  "Cek ulang Trunk dan Glove Box",
+];
+const BLOKIR_RELEASE = [
+  { nama: "Notes melarang pengeluaran (mis. kasus narkotika, sampai tanggal tertentu)", aksi: "Tahan. Butuh persetujuan resmi dari Incident Commander yang menangani kasus." },
+  { nama: "Kendaraan berstatus BOLO", aksi: "Tahan. Ikuti instruksi di Incident MDT yang berkaitan." },
+  { nama: "Ada tanggungan hukum di MDT yang belum lunas (denda tertunggak / kasus belum selesai)", aksi: "Tahan sampai tanggungan diselesaikan." },
+];
+
+// Weapon class. pasal hanya untuk senjata kriminal (kepemilikan oleh suspect)
+const WEAPON = [
+  { jenis: "Police Weapons", kelas: 1, senjata: ["Combat Pistol", "AP Pistol", "PD 2011", "Heavy Pistol", "JR136 Timberstrike"] },
+  { jenis: "Police Weapons", kelas: 2, senjata: ["Combat PDW", "Assault SMG", "SMG MK2", "Revolver MK2", "MI9", "Colt Revolver", "Pump Shotgun MK2", "Bullpup Shotgun", "Combat V7X", "Vector Sector"] },
+  { jenis: "Police Weapons", kelas: 3, senjata: ["Carbine Rifle MK2", "Special Carbine MK2", "Assault Rifle MK2", "Bullpup Rifle MK2", "CQB Universal Bullpup Rifle", "Modern Universal Bullpup Rifle", "Universal Bullpup Rifle", "SA Tactical Rifle", "SA Tactical Rifle MK2", "XEN7 Warden PD", "RRC3 Achromic"] },
+  { jenis: "Criminal Weapons", kelas: 1, pasal: "(7)03", senjata: ["Pistol .50", "Ceramic Pistol", "X17 Modular", "Machine Pistol", "ST84 Skulln Sword", "MX18 Classyblue"] },
+  { jenis: "Criminal Weapons", kelas: 2, pasal: "(7)04", senjata: ["Mini SMG", "Micro SMG", "SMG", "Navy Revolver", "KVR", "Pump Shotgun", "Revolver Black Sawn", "Sawed-Off Shotgun", "SDR7", "VTN33 Graveshift"] },
+  { jenis: "Criminal Weapons", kelas: 3, pasal: "(7)05", senjata: ["Double Action", "Assault Rifle", "Carbine Rifle", "MB47", "AGC", "BK12", "Dragon Scarl", "Godzilla", "AK47", "Purplefunk AKT", "Foolv2 RED", "M6A9 Diamond Soul", "Scarl Rusty", "M4 T Neon Integrale"] },
+];
+
+// Seluruh penal code (ucup-meletup.site). Format: kode|nama|fine|sentence, atau kode|nama|CV untuk Court Verdict
+const JUDUL = {
+  0: "Offenses Against the Authority of the State", 1: "Offenses Against the Person",
+  2: "Sexual Offenses and Crimes Against Public Decency", 3: "Offenses Against Property",
+  4: "Crimes Against Public Administration", 5: "Offenses Against Public Order",
+  6: "Offenses Against Public Health", 7: "Crimes Against Public Safety and Security",
+  8: "Crimes Against the Traffic Operation", 9: "Parks and Wildlife Code",
+};
+const DAFTAR = `
+(0)01|Treason|CV
+(0)02|Sedition|CV
+(0)03|Rebellion and Insurrection|CV
+(0)04|Sabotage of State Functions|CV
+(0)05|Unlawful Impersonation of State Authority|CV
+(0)06|Espionage|CV
+(0)07|Terrorism|CV
+(0)08|Domestic Terrorism|CV
+(0)09|Complicity of State Enemies|350000|60
+(1)01|Criminal Threats|6000|15
+(1)02|Assault|6500|12
+(1)03|Assault on a Government Employee|35000|30
+(1)04|Assault with Deadly Weapon|28000|22
+(1)05|Aggravated Assault on a Government Employee|43500|35
+(1)06|Domestic Violence|32000|50
+(1)07|Battery|35000|16
+(1)08|Battery on a Government Employee|65000|20
+(1)09|Aggravated Battery|50000|35
+(1)10|Gang Related Shooting|30000|30
+(1)11|Attempted Second Degree Murder|59000|45
+(1)12|Attempted First Degree Murder|85000|60
+(1)13|Attempted Murder of Government Employee|160000|80
+(1)14|Third Degree Murder|180000|150
+(1)15|Second Degree Murder|200000|470
+(1)16|First Degree Murder|CV
+(1)17|Murder of a Government Employee|CV
+(1)18|Serial Homicide|CV
+(1)19|Mayhem|60000|85
+(1)20|Aggravated Mayhem|CV
+(1)21|Torture|CV
+(1)22|Unlawful Imprisonment|3500|10
+(1)23|Unlawful Detention|20000|25
+(1)24|Hostages|3000|20
+(1)25|Aggravated Hostages|20000|35
+(1)26|Hostage Taking of Government Employees Category 1|CV
+(1)27|Hostage Taking of Government Employees Category 2|120000|100
+(1)28|Hostage Taking of Government Employees Category 3|100000|80
+(1)29|Aggravated Hostage Taking of Government Employees|CV
+(1)30|Kidnapping|15000|14
+(1)31|Kidnapping of a Government Employee|45000|25
+(1)32|Aggravated Battery of a Government Employee|90000|45
+(1)33|Aggravated Hostage Taking Resulting in Medical Endangerment|120000|90
+(2)01|Stalking|2000|10
+(2)02|Harassment|5000|15
+(2)03|Sexual Assault|30000|30
+(2)04|Sexual Battery|50000|50
+(2)05|Indecent Exposure|2500|5
+(2)06|Lewd or Dissolute Conduct|8000|10
+(2)07|Prostitution|60000|65
+(2)08|Pandering/Pimping|CV
+(2)09|Rape|CV
+(2)10|Rape Statutory|CV
+(2)11|Human Trafficking|CV
+(2)12|Forced Coercion|CV
+(2)13|Minor Alcohol / Tobacco Violation|5000|10
+(2)14|Minor Pornography Violation|20000|25
+(2)15|Sale of Pornography to a Minor|15000|20
+(2)16|Sale of Alcohol/Tobacco to a Minor|7000|12
+(2)17|Child Neglect|CV
+(2)18|Child Abuse|CV
+(2)19|Desecration of a Human Corpse|CV
+(2)20|Illegal Possession of Human Remains|CV
+(2)21|Illegal Exhumation|CV
+(3)01|Leaving Without Paying|300|10
+(3)02|Petty Theft|5000|7
+(3)03|Grand Theft|6000|15
+(3)04|Joyriding|2500|7
+(3)05|Grand Theft Auto|5000|12
+(3)06|Grand Theft of Firearm|25000|20
+(3)07|Tampering with Vehicle|3000|5
+(3)08|Commercial Robbery|8000|20
+(3)10|Possession of Stolen Goods|3500|15
+(3)11|Possession of a Stolen Identification|7000|5
+(3)12|Grand Larceny Federal Reserve Banks|50000|50
+(3)13|Grand Larceny Public Reserve Banks|20000|20
+(3)14|Grand Larceny Major Property Crime|20000|30
+(3)15|Theft of a Commercial Aircraft|9000|40
+(3)17|Burglary|8000|15
+(3)18|Trespassing|1500|5
+(3)19|Felony Trespassing|90000|45
+(3)20|Trespassing of a Military Facility|100000|50
+(3)21|Arson|50000|35
+(3)22|Destruction of Government Property|156250|25
+(3)23|Entertainment Property Taking|70000|60
+(3)24|Cultural Museum Property Taking|70000|60
+(3)25|Government Property Taking|5250|20
+(3)26|Robbery of Vangelico Property|20000|25
+(3)27|Accessory to Robbery|5000|10
+(3)28|ATM Robbery|1700|15
+(3)29|Vandalism|4500|8
+(3)30|Vandalism on Government Property|9000|20
+(3)31|Importation or Exportation of Stolen and Uncustomed Vehicles|50000|40
+(4)01|Forgery|6500|10
+(4)02|State Document Forgery|15250|20
+(4)03|Vehicle Registration Fraud|10000|15
+(4)04|Fraud|8000|12
+(4)05|Voter Fraud|CV
+(4)06|Racketeering|13000|60
+(4)07|Extortion|10000|40
+(4)08|Money Laundering|CV
+(4)09|First Degree Possession of Illegal Money|CV
+(4)10|Impersonation|2000|20
+(4)11|Identity Theft|6000|15
+(4)12|Impersonating a Government Employee|50000|35
+(4)13|Embezzlement|10500|30
+(4)14|Conspiracy|CV
+(4)15|Bribery|100000|10
+(4)16|Perjury|CV
+(4)17A|Evidence Tampering|30000|20
+(4)17B|Evidence Tampering|CV
+(4)18|Witness Tampering|CV
+(4)19|Intimidating a Witness or Victim|CV
+(4)20|Obstruction of Public Duty|12000|20
+(4)21|Obstruction of Justice|50000|70
+(4)22|Misuse of an Emergency Hotline|500|10
+(4)23|Making a False Report of an Emergency|800|15
+(4)24|Failure to Pay a Fine|2500|15
+(4)25|Failure to Identify to a Peace Officer|2000|10
+(4)26|Misdemeanor Tax Evasion|CV
+(4)27|Felony Tax Evasion|CV
+(4)28|Gambling License Violation|0|20
+(4)29|Criminal Business Operations|5000|150
+(4)30|Legal Practice Violation|CV
+(4)31|Medical Practice Violation|CV
+(4)32|Second Degree Possession of Illegal Money|60000|70
+(4)33|Third Degree Possession of Illegal Money|35000|50
+(4)34|Unlawful Possession of State Insignia|32000|12
+(4)35|Minor Possession of Illegal Money|15000|10
+(4)36|Third Degree Possession of Illegal Laundry Card|30000|20
+(4)37|Second Degree Possession of Illegal Laundry Card|60000|30
+(4)38|First Degree Possession of Illegal Laundry Card|CV
+(5)01|Loitering|50|0
+(5)02|Unlawful Assembly|10000|10
+(5)03|Incitement to Riot|17000|30
+(5)04|Obstruction of a Government Employee|1500|10
+(5)05|Disobeying a Peace Officer|2500|10
+(5)06|Evading a Peace Officer|2500|6
+(5)07|Resisting Arrest|1500|5
+(5)08|Escaping Custody|8000|20
+(5)09|Disturbing the Peace|8000|20
+(5)10|Failure to Appear|CV
+(5)11|Subpoena Violation|CV
+(5)12|Violating a Court Order|CV
+(5)13|Contempt of Court|CV
+(5)14|Neglect of Public Duty|7500|15
+(5)15|Corruption of Public Office|CV
+(6)00|Misdemeanor Possession of Schedule I Controlled Substances|2000|15
+(6)01|Felony Possession of Schedule I Controlled Substances|3000|20
+(6)02|Misdemeanor Possession of a Schedule II Controlled Substances|5000|35
+(6)03|Felony Possession of a Schedule II Controlled Substances|10000|50
+(6)04|Drug Smuggling|50000|130
+(6)05|Drug Trafficking|CV
+(6)06|Drug Manufacturing|CV
+(6)07A|Possession of Drug Paraphernalia|20000|50
+(6)07B|Possession of Drug Paraphernalia|CV
+(6)08|Distribution of a Controlled Substance|20000|100
+(6)09|Drugs Selling|5000|15
+(6)10|Unlawful Possession of Poppy|5000|15
+(6)11|Felony Possession of Poppy|15000|80
+(6)12|Aggravated Possession of Poppy|CV
+(7)01|Possession of an Unlicensed Firearm [Class 1]|1000|20
+(7)02|Possession of an Unlicensed Firearm [Class 2]|10000|50
+(7)03|Criminal Possession of a Firearm [Class 1]|1200|12
+(7)04|Criminal Possession of a Firearm [Class 2]|30600|45
+(7)05|Criminal Possession of a Firearm [Class 3]|85000|60
+(7)06|Criminal Possession of a Government-Issue Firearm|30000|100
+(7)07|Criminal Possession of a Government Issued Baton|200|5
+(7)08|Criminal Possession of a Government Issued Taser|1000|15
+(7)09|Possession of Unauthorized Device (Hacking Device)|1000|10
+(7)10|Possession of Destructive Devices|800|10
+(7)11|Criminal Use of Explosives|20000|25
+(7)12|Misdemeanor Possession of Thermite Charge|5500|10
+(7)13|Felony Possession of Thermite Charge|12000|15
+(7)14|Failure to Report a Stolen Firearm|3000|5
+(7)15|Criminal Use of a Firearm|1500|8
+(7)16|Brandishing of a Firearm|4500|7
+(7)17|Brandishing Non Firearm|2000|5
+(7)18|Weapon Discharge Violation|5000|10
+(7)19|Unlawful Possession of Ammunition|345|5
+(7)20|Illegal Distribution of Ammunition|1460|12
+(7)21|First Degree Criminal Sale of a Legalized Firearm [Class 1]|12250|60
+(7)22|Second Degree Criminal Sale of a Legalized Firearm [Class 1]|8250|40
+(7)23|Third Degree Criminal Sale of Legalized Firearm [Class 1]|4750|20
+(7)27|First Degree Criminal Sale of Government Issued Firearm|60000|150
+(7)28|Second Degree Criminal Sale of Government Issued Firearm|40000|120
+(7)29|Third Degree Criminal Sale of Government Issued Firearm|20000|80
+(7)30|Criminal Sale of an Illegal Weapon nor Destructive Devices|50000|120
+(7)31|Manufacture of a Destructive Device or Prohibited Weapon|CV
+(7)32|Flying into Restricted Airspace|1000|10
+(7)33|Piloting Without a Proper License|500|5
+(7)34|Vigilantism|200|20
+(7)35|Jaywalking|50|0
+(7)36|Weapon Smuggling|CV
+(7)37|Eavesdropping|875|8
+(7)38|Attempted Prison Break|800|20
+(7)39|Prison Break|5000|40
+(7)40|Accessory to Prison Break|2000|35
+(7)41|Harboring Fugitive|CV
+(7)42|Drive-By Shooting|1250|15
+(7)43|Misdemeanor Possession of Bulletproof Vest|3280|25
+(7)44|Felony Possession of Bulletproof Vest|CV
+(7)45|Misdemeanor Unlawful Possession of Weapon Component|5000|25
+(7)46|Felony Unlawful Possession of Weapon Component|7000|30
+(7)47|Manufacturing of Weapon Component|CV
+(7)48|Ammunition Smuggling|CV
+(7)49|Usage of Suppressor|5000|20
+(8)01|Vehicle Registration Violation|200|0
+(8)02|Hit and Run|1000|30
+(8)04|Evading Peace Officer on Aircraft|1500|10
+(8)05|Unsafe Usage of a Bicycle|250|0
+(8)06|Reckless Driving|500|10
+(8)07|Vehicular Endangerment|900|12
+(8)08|Reckless Evading of a Peace Officer|1000|14
+(8)09|Aerial Evasion|800|10
+(8)10|Riding on a Sidewalk|100|0
+(8)11|Illegal Passing|150|0
+(8)12|Illegal Turn|150|0
+(8)13|Driving on the Wrong Side of the Road|100|0
+(8)14|Negligent Operation of a Vehicle|100|0
+(8)15|Yield Violation|25|0
+(8)16|Failure to Obey Traffic Control Devices|100|0
+(8)17|Failure to Yield to Emergency Vehicle|100|0
+(8)18|Unauthorized Parking|75|0
+(8)19|Third Degree Speeding|300|0
+(8)20|Second Degree Speeding|500|0
+(8)21|First Degree Speeding|600|0
+(8)23|Driving Without a Valid License|250|5
+(8)24|Driving Under the Influence|700|12
+(8)25|Driving Without Use of Headlights|150|0
+(8)26|Operating an Unsafe Vehicle|200|5
+(8)27|Tinted Windows|250|0
+(8)28|Vehicular Noise Violation|500|0
+(8)29|Unauthorized Speed Contests|10000|8
+(8)30|Street Racing|15000|35
+(8)31|Possession of Nitrous Oxide|2500|20
+(8)32|Use of Nitrous Oxide|2700|22
+(8)33|Unlawful Possession of an Illegal Racing Device|3570|20
+(8)34|Failure to Use Required Safety Equipment|400|0
+(8)35|Misdemeanor Instrumentality of a Crime|20000|25
+(8)36|Felony Instrumentality of a Crime|35000|40
+(9)01|Hunting in an Unregulated Area|600|10
+(9)02|Poaching|10000|20
+(9)03|Hunting/Fishing Without a License|5000|25
+(9)04A|Animal Cruelty|1500|15
+(9)04B|Animal Cruelty|3000|25
+`.trim().split("\n");
+
+// SEMUA = seluruh pasal; entri di PASAL (nama kustom, catatan) menimpa hasil parse
+const SEMUA = {};
+DAFTAR.forEach(b => {
+  const [id, nama, fine, sentence] = b.split("|");
+  SEMUA[id] = fine === "CV" ? { nama, cv: true } : { nama, fine: +fine, sentence: +sentence };
+});
+Object.keys(PASAL).forEach(id => (SEMUA[id] = { ...SEMUA[id], ...PASAL[id] }));
+
+// Deskripsi dari isi pasal di handbook (diringkas, kata-katanya mengikuti teks aslinya). Format: kode|deskripsi
+const DESKRIPSI = Object.fromEntries(`
+(0)01|Mengobarkan perang melawan Negara, memihak musuh-musuhnya, atau memberikan bantuan dan dukungan kepada mereka.
+(0)02|Dengan sengaja menghasut, mengorganisir, atau berpartisipasi dalam tindakan untuk menggulingkan atau merusak otoritas sah State of San Andreas melalui kekuatan ilegal, kerusuhan, atau pemberontakan.
+(0)03|Dengan sengaja berpartisipasi dalam, mengorganisir, atau membantu pemberontakan bersenjata, gangguan kekerasan, atau perlawanan terorganisir terhadap pemerintah sah State of San Andreas.
+(0)04|Dengan sengaja merusak, menghancurkan, menghalangi, atau mengganggu properti pemerintah, infrastruktur, atau operasi resmi State of San Andreas untuk melemahkan atau mengacaukan otoritas negara.
+(0)05|Secara palsu merepresentasikan diri sebagai pejabat pemerintah, law enforcement officer, hakim, atau pemegang otoritas negara, atau melakukan tindakan yang dikhususkan hanya untuk otoritas tersebut tanpa izin hukum.
+(0)06|Mengumpulkan, mengirimkan, atau menyerahkan informasi keamanan, pertahanan, atau operasional pemerintah kepada entitas asing, organisasi musuh, atau pihak tidak berwenang, dengan niat mencelakai Negara.
+(0)07|Melakukan atau mencoba tindakan berbahaya bagi nyawa, properti, atau infrastruktur kritis untuk mengintimidasi atau memaksa populasi sipil atau memengaruhi pemerintah, dengan arahan atau dukungan pihak asing.
+(0)08|Sama seperti Terrorism, tetapi terjadi terutama di dalam yurisdiksi State dan tanpa arahan atau kontrol dari pihak asing.
+(0)09|Tanpa menjadi dalang, dengan sengaja memberi dukungan materiil, peralatan khusus, atau bantuan aktif (keahlian teknis, pengintaian, tenaga fisik) kepada pelaku pelanggaran di bawah TITLE 0.
+(1)01|Secara sengaja mengancam melakukan tindak kekerasan dengan niat menimbulkan rasa takut yang masuk akal bagi keselamatan orang lain.
+(1)02|Secara ilegal mengancam atau mencoba menggunakan kekuatan fisik terhadap orang lain, tanpa benar-benar menyentuh mereka.
+(1)03|Mengancam atau menyerang pegawai pemerintah, hakim, polisi, atau karyawan pemerintah lain yang sedang bertugas, tanpa kontak fisik langsung.
+(1)04|Menyerang orang lain menggunakan firearm, pisau, atau senjata lain yang dapat menyebabkan cedera parah atau kematian.
+(1)05|Menyerang dengan senjata mematikan terhadap karyawan pemerintah yang sedang menjalankan tugas sahnya.
+(1)06|Assault atau battery terhadap pasangan, partner intim, rekan serumah, atau anggota keluarga.
+(1)07|Secara sengaja dan ilegal melakukan kontak fisik terhadap orang lain yang mengakibatkan kontak fisik kasar atau cedera ringan.
+(1)08|Secara sengaja dan ilegal melakukan kontak fisik terhadap pegawai pemerintah yang sedang bertugas dan mengakibatkan cedera ringan.
+(1)09|Kontak fisik atau penyerangan yang mengakibatkan cedera serius, cacat permanen, atau melibatkan senjata mematikan.
+(1)10|Dengan sengaja melepaskan tembakan ke arah orang lain, kendaraan berpenghuni, atau tempat tinggal yang berhubungan dengan aktivitas geng, ada atau tidak ada cedera.
+(1)11|Mencoba membunuh orang lain secara ilegal tanpa perencanaan (premeditation), tetapi dengan niat jahat (malice).
+(1)12|Mencoba membunuh orang lain secara ilegal dengan perencanaan (premeditation) dan niat jahat yang sudah dipikirkan sebelumnya.
+(1)13|Mencoba membunuh secara ilegal seorang government employee yang sedang menjalankan tugas sahnya.
+(1)14|Secara ilegal menyebabkan kematian orang lain melalui perilaku sembrono (reckless) atau ketidakpedulian yang parah.
+(1)15|Secara ilegal membunuh orang lain tanpa perencanaan, tetapi dengan niat jahat (malice aforethought).
+(1)16|Secara ilegal membunuh orang lain dengan malice aforethought dan perencanaan (premeditation).
+(1)17|Secara ilegal membunuh seorang government employee yang sedang menjalankan tugas sahnya.
+(1)18|Secara ilegal membunuh dua atau lebih individu dalam insiden terpisah dalam kurun waktu tertentu.
+(1)19|Secara ilegal dan jahat merusak penampilan, melumpuhkan, atau mencederai anggota tubuh orang lain secara permanen.
+(1)20|Melakukan mayhem dengan niat menyebabkan cacat permanen atau kerusakan penampilan permanen.
+(1)21|Menimbulkan rasa sakit fisik yang ekstrim dan penderitaan pada orang lain untuk tujuan hukuman, pemaksaan, atau kepuasan sadis.
+(1)22|Secara ilegal mengekang atau mengurung orang lain tanpa otoritas hukum.
+(1)23|Secara ilegal menahan orang lain dengan kekerasan atau ancaman, membatasi pergerakan mereka tanpa otoritas hukum.
+(1)24|Mengambil, mengekang, atau menahan satu atau dua individu sebagai sandera untuk memaksa suatu tindakan, melarikan diri dari penangkapan sah, atau memengaruhi keputusan pemerintah.
+(1)25|Mengambil atau menahan tiga atau lebih individu sebagai sandera untuk memaksa, menghindari penangkapan sah, atau mengganggu tindakan pemerintah.
+(1)26|Menyita, mengurung, mengekang, atau menahan Pejabat Pemerintah Kategori 1 sebagai sandera untuk memaksa tindakan, memengaruhi otoritas pemerintah, atau menghindari penangkapan sah.
+(1)27|Menyita, mengurung, mengekang, atau menahan Pejabat Pemerintah Kategori 2 sebagai sandera untuk memaksa tindakan pemerintah, menghalangi operasi eksekutif, atau menghindari penangkapan sah.
+(1)28|Menyita, mengurung, mengekang, atau menahan Petugas Operasional Pemerintah Kategori 3 sebagai sandera saat bertugas atau karena pelaksanaan tugas resminya.
+(1)29|Menyandera lebih dari satu karyawan pemerintah atau pejabat publik dalam keadaan memberatkan (empat orang atau lebih, deadly force, cedera serius, penahanan berkepanjangan, dll.).
+(1)30|Secara paksa menyita, mengurung, atau membawa kabur orang lain tanpa persetujuan dan tanpa otoritas hukum.
+(1)31|Menculik karyawan pemerintah yang sedang menjalankan tugas sahnya.
+(1)32|Kontak fisik atau penyerangan yang mengakibatkan cedera serius, cacat permanen, atau memakai senjata mematikan terhadap pegawai pemerintah (hakim, polisi, dll.).
+(1)33|Menyandera orang lain dan sengaja atau sembrono mencegah atau menunda perawatan medis yang dibutuhkan sandera yang cedera serius atau terancam jiwanya.
+(2)01|Secara sengaja dan berulang kali mengikuti, melecehkan, atau mengancam orang lain hingga membuatnya takut akan keselamatan diri atau keluarga intinya.
+(2)02|Perilaku berulang atau parah yang mengintimidasi, mengancam, atau meresahkan individu lain tanpa tujuan yang sah.
+(2)03|Secara ilegal menyentuh, meraba, atau melakukan kontak seksual dengan orang lain tanpa persetujuan, melalui kekerasan, ancaman, atau intimidasi.
+(2)04|Secara sengaja dan ilegal memakai kekuatan atau kekerasan untuk melakukan kontak seksual terhadap orang lain tanpa persetujuan.
+(2)05|Secara sengaja memamerkan alat kelamin di depan umum atau di hadapan orang lain untuk menyinggung atau memuaskan hasrat seksual.
+(2)06|Tindakan cabul, tidak senonoh, atau menyinggung secara seksual di depan umum, atau yang kemungkinan besar terlihat orang lain.
+(2)07|Setuju untuk, terlibat dalam, atau menawarkan perilaku seksual untuk uang atau imbalan lain.
+(2)08|Merekrut, mendorong, atau mengambil keuntungan dari prostitusi orang lain, atau mengontrol penghasilan mereka.
+(2)09|Hubungan seksual dengan orang lain tanpa persetujuan, melalui kekerasan, ancaman, intimidasi, atau saat korban tidak berdaya.
+(2)10|Hubungan seksual dengan anak di bawah umur yang belum mencapai usia sah memberi persetujuan, terlepas ada tidaknya persetujuan.
+(2)11|Merekrut, menampung, mengangkut, menyediakan, atau memperoleh orang lain untuk tenaga kerja atau eksploitasi seksual melalui kekerasan, penipuan, atau paksaan.
+(2)12|Memaksa orang lain melakukan pekerjaan, layanan, atau tindakan seksual yang bertentangan dengan keinginannya lewat ancaman, intimidasi, atau penyalahgunaan wewenang.
+(2)13|Anak di bawah umur (minor) yang secara ilegal memiliki atau mengonsumsi produk alkohol atau tembakau.
+(2)14|Siapa pun di bawah usia 18 tahun yang secara ilegal memiliki, membuat, atau mendistribusikan materi eksplisit yang menggambarkan anak di bawah umur.
+(2)15|Dengan sengaja menjual, mendistribusikan, atau menyediakan materi pornografi kepada anak di bawah umur.
+(2)16|Dengan sengaja menjual atau memberikan produk alkohol atau tembakau kepada anak di bawah umur.
+(2)17|Orang tua atau wali yang dengan sengaja gagal memberi perawatan, pengawasan, atau perlindungan yang diperlukan bagi seorang minor sehingga membahayakan kesehatan atau keselamatannya.
+(2)18|Dengan sengaja menimbulkan cedera fisik, hukuman kejam, atau pelecehan seksual terhadap seorang anak.
+(2)19|Memutilasi, mencemari, atau memperlakukan mayat manusia dengan cara yang melanggar norma kesusilaan keluarga pada umumnya.
+(2)20|Secara ilegal memiliki, mengangkut, atau menyembunyikan sisa-sisa jenazah manusia tanpa otorisasi hukum.
+(2)21|Secara ilegal menggali, memindahkan, atau membongkar sisa-sisa jenazah manusia dari situs pemakaman tanpa otoritas hukum.
+(3)01|Memperoleh barang atau jasa dari suatu tempat usaha dan dengan sengaja pergi tanpa membayar jumlah yang jatuh tempo.
+(3)02|Secara ilegal mengambil properti bernilai di bawah ambang batas hukum (biasanya di bawah $1,000) dengan niat menghilangkan hak pemiliknya secara permanen.
+(3)03|Secara ilegal mengambil properti bernilai di atas ambang batas hukum dengan niat menghilangkan hak pemiliknya secara permanen.
+(3)04|Secara ilegal mengambil atau mengendarai kendaraan tanpa izin pemilik, tetapi tanpa niat menghilangkan hak pemiliknya secara permanen.
+(3)05|Secara ilegal mengambil kendaraan dengan niat menghilangkan hak pemiliknya secara permanen.
+(3)06|Secara ilegal mengambil senjata api dengan niat menghilangkan hak pemiliknya secara permanen.
+(3)07|Secara ilegal mengotak-atik, memasuki, atau mengganggu fungsi kendaraan tanpa izin pemilik.
+(3)08|Secara ilegal mengambil properti dari orang lain dengan kekerasan, rasa takut, atau intimidasi (contoh: LTD atau Minimarket).
+(3)10|Dengan sengaja memiliki properti hasil curian.
+(3)11|Dengan sengaja memiliki dokumen identitas resmi yang dikeluarkan pemerintah hasil curian.
+(3)12|Secara ilegal mengambil properti bernilai moneter tinggi atau kepentingan kritis (contoh: Pacific Standard Public Bank, County Bank, Maze State Bank).
+(3)13|Secara ilegal mengambil properti bernilai moneter tinggi atau kepentingan kritis (contoh: Fleeca Public Bank).
+(3)14|Secara ilegal mengambil properti bernilai moneter tinggi atau kepentingan kritis (contoh: Grupee Six inc, Bobcat inc, Laundromat, Cash Exchange, Los Santos Cargo Stockpile).
+(3)15|Secara ilegal mengambil atau mengoperasikan pesawat komersial atau penumpang.
+(3)17|Secara ilegal memasuki bangunan, tempat tinggal, atau struktur dengan niat melakukan kejahatan di dalamnya.
+(3)18|Dengan sengaja memasuki atau tetap berada di dalam properti tanpa hak hukum atau izin.
+(3)19|Secara melawan hukum memasuki properti terbatas dengan niat melakukan pelanggaran berat, atau memasuki infrastruktur kritis atau fasilitas pemerintah (NOOSE HQ, fasilitas listrik/air, LSIA, dll.).
+(3)20|Dengan sengaja memasuki atau tetap berada di dalam instalasi militer terlarang tanpa izin resmi.
+(3)21|Secara sengaja dan berniat jahat membakar atau menyebabkan terbakarnya bangunan, lahan hutan, atau properti apa pun.
+(3)22|Dengan sengaja dan berniat jahat mencoret, merusak, atau menghancurkan barang milik Pemerintah (kerusakan fisik ringan) tanpa persetujuan atau kewenangan hukum.
+(3)23|Mengambil atau mencoba mencuri barang, uang, atau benda berharga dari tempat hiburan (kasino, bioskop, gedung konser, studio, taman hiburan) dengan kekerasan, ancaman, intimidasi, atau rencana bersama.
+(3)24|Mengambil, memindahkan, merusak, atau mencoba mencuri benda budaya, sejarah, atau seni dari museum, galeri, atau lembaga warisan budaya dengan kekerasan, ancaman, atau rencana terorganisir.
+(3)25|Mengambil, menghilangkan, menggunakan, menyembunyikan, atau menguasai properti milik pemerintah (kendaraan dinas, peralatan, aset negara) tanpa wewenang atau izin.
+(3)26|Mengambil properti berharga dengan kekerasan, paksaan, atau intimidasi di luar kehendak pemilik. Properti Vangelico: perhiasan atau barang dari emas, perak, platina, atau batu permata.
+(3)27|Mengetahui perampokan telah atau akan dilakukan, lalu membantu pelaku (transportasi, pengintaian, penyembunyian, membuang properti curian) tanpa hadir di TKP; termasuk getaway driver.
+(3)28|Secara melawan hukum mencoba mengakses, merusak, atau mengambil uang dari Automated Teller Machine (ATM) tanpa izin.
+(3)29|Dengan sengaja mencoret, merusak, menghancurkan, atau menyebabkan kerusakan fisik ringan pada barang milik orang lain (termasuk graffiti) tanpa persetujuan pemiliknya.
+(3)30|Dengan sengaja mencoret, merusak, menghancurkan, atau menyebabkan kerusakan fisik pada barang milik pemerintah (termasuk graffiti) tanpa persetujuan.
+(3)31|Mencuri, membawa pergi, atau menyembunyikan, menerima, atau memiliki kendaraan hasil curian di wilayah pelabuhan, perairan, atau fasilitas maritim, atau yang berasal dari impor luar negeri tidak tercatat.
+(4)01|Memalsukan, mengubah, atau membuat dokumen dengan niat menipu.
+(4)02|Memalsukan, mengubah, atau membuat tiruan dokumen yang dikeluarkan negara, seperti ID, lisensi, atau izin.
+(4)03|Memalsukan, menempa, atau menggunakan registrasi kendaraan, plat, atau surat-surat kendaraan palsu.
+(4)04|Secara sengaja menipu orang lain demi keuntungan pribadi atau untuk menyebabkan kerugian pada orang lain.
+(4)05|Dengan sengaja memberikan suara secara ilegal, menyamar sebagai pemilih lain, atau memanipulasi proses pemilihan.
+(4)06|Terlibat dalam aktivitas bisnis ilegal terorganisir atau pola kejahatan korporasi demi keuntungan.
+(4)07|Secara ilegal memperoleh properti, uang, atau keuntungan melalui ancaman, paksaan, atau intimidasi.
+(4)08|Dengan sengaja melakukan transaksi keuangan dengan hasil aktivitas kriminal untuk menyembunyikan asal-usulnya, atau memiliki uang ilegal.
+(4)09|Memiliki, memegang, menerima, menyimpan, mentransfer, atau mengendalikan uang lebih dari $400,000 yang berasal dari kegiatan melanggar hukum.
+(4)10|Berpura-pura menjadi orang lain, langsung maupun online, dengan niat menipu atau menyesatkan.
+(4)11|Secara ilegal memperoleh dan menggunakan informasi pribadi orang lain untuk melakukan fraud atau pelanggaran lain.
+(4)12|Secara palsu merepresentasikan diri sebagai karyawan pemerintah dengan niat menipu atau menyesatkan.
+(4)13|Secara ilegal menyalahgunakan properti atau dana yang dipercayakan kepadanya untuk penggunaan pribadi.
+(4)14|Bersepakat dengan satu atau lebih orang untuk melakukan kejahatan dan melakukan tindakan nyata untuk mewujudkannya (membahas detail, mencari peralatan, mengajak orang, mengambil peran).
+(4)15|Menawarkan, memberikan, meminta, atau menerima apa pun yang berharga untuk memengaruhi tindakan pejabat publik.
+(4)16|Dengan sengaja membuat pernyataan palsu di bawah sumpah atau penegasan dalam prosedur resmi.
+(4)17A|Dengan sengaja mengubah, menghancurkan, atau menyembunyikan barang bukti dengan niat memengaruhi prosedur hukum.
+(4)17B|Dengan sengaja mengubah, menghancurkan, atau menyembunyikan barang bukti dengan niat memengaruhi prosedur hukum (versi Court Verdict).
+(4)18|Mengancam, memaksa, atau menawarkan keuntungan kepada saksi untuk memengaruhi atau mencegah kesaksian.
+(4)19|Mengancam atau melecehkan saksi atau korban untuk mencegah pelaporan atau kesaksian.
+(4)20|Dengan sengaja menghalangi, menunda, atau mengganggu karyawan pemerintah yang sedang menjalankan tugas sahnya.
+(4)21|Dengan sengaja mencampuri penegakan hukum, investigasi, atau proses peradilan (merusak barang bukti, memengaruhi atau mengancam saksi, memengaruhi hasil persidangan).
+(4)22|Dengan sengaja menyalahgunakan layanan jalur darurat untuk tujuan non-darurat.
+(4)23|Dengan sengaja membuat laporan palsu yang memicu respons darurat.
+(4)24|Dengan sengaja menolak membayar denda yang dijatuhkan secara sah.
+(4)25|Ditahan secara sah namun menolak memberikan identitas yang akurat kepada peace officer.
+(4)26|Dengan sengaja gagal membayar pajak dalam jumlah di bawah ambang batas felony.
+(4)27|Dengan sengaja mencoba menghindari pajak dalam jumlah di atas ambang batas felony.
+(4)28|Melakukan atau berpartisipasi dalam perjudian tanpa lisensi yang tepat.
+(4)29|Mengoperasikan bisnis untuk tujuan ilegal atau sebagai kedok untuk aktivitas kriminal.
+(4)30|Mempraktikkan hukum tanpa lisensi atau otorisasi yang tepat.
+(4)31|Mempraktikkan kedokteran tanpa lisensi atau otorisasi yang tepat.
+(4)32|Memiliki, memegang, menerima, menyimpan, mentransfer, atau menguasai uang atau instrumen keuangan melebihi $150.000 yang berasal dari kegiatan melanggar hukum.
+(4)33|Memiliki, memegang, menerima, menyimpan, mentransfer, atau menguasai uang atau instrumen keuangan di bawah $149.999 yang berasal dari kegiatan melanggar hukum.
+(4)34|Dengan sengaja memiliki, memakai, memajang, atau menguasai lambang resmi negara atau tanda pengenal aparat (lencana, seragam, patch, kartu identitas, rompi taktis) tanpa izin sah.
+(4)35|Memiliki, menyimpan, menerima, mentransfer, atau mengendalikan uang atau instrumen moneter di bawah $50.000 yang berasal dari kegiatan ilegal.
+(4)36|Memiliki, menyimpan, menerima, mentransfer, atau mengendalikan kartu laundry dalam jumlah 10 atau kurang yang berasal dari kegiatan ilegal.
+(4)37|Memiliki, menyimpan, menerima, mentransfer, atau mengendalikan kartu laundry dalam jumlah 39 atau kurang yang berasal dari kegiatan ilegal.
+(4)38|Memiliki, menyimpan, menerima, mentransfer, atau mengendalikan kartu laundry dalam jumlah lebih dari 40 yang berasal dari kegiatan ilegal.
+(5)01|Tetap berada di tempat umum tanpa tujuan yang jelas, setelah diberi peringatan oleh law enforcement.
+(5)02|Kelompok tiga orang atau lebih berkumpul dengan niat melakukan tindakan ilegal atau mengganggu ketenangan publik.
+(5)03|Mendorong, mempromosikan, atau menghasut orang lain untuk terlibat dalam kerusuhan atau kekerasan terhadap ketertiban umum.
+(5)04|Dengan sengaja menghalangi atau mengganggu karyawan pemerintah dalam menjalankan tugas sahnya.
+(5)05|Dengan sengaja menolak mematuhi perintah atau arahan sah dari seorang peace officer.
+(5)06|Dengan niat menghindar, melarikan diri atau mencoba mengelak dari kejaran peace officer, baik menggunakan kendaraan maupun berjalan kaki.
+(5)07|Dengan sengaja melawan, menunda, atau menghalangi penangkapan yang sah oleh peace officer.
+(5)08|Secara ilegal melarikan diri dari penahanan sah, penjara, atau pengawasan (custody).
+(5)09|Perilaku yang mengganggu ketertiban umum, seperti suara gaduh, perkelahian, atau bahasa yang menyinggung.
+(5)10|Dengan sengaja gagal hadir di pengadilan setelah dipanggil secara sah atau dibebaskan dengan jaminan (bail).
+(5)11|Dengan sengaja mengabaikan atau gagal mematuhi subpoena yang sah.
+(5)12|Dengan sengaja tidak mematuhi perintah pengadilan yang sah, termasuk restraining order.
+(5)13|Ketidakpatuhan yang disengaja, perilaku buruk, atau rasa tidak hormat terhadap otoritas pengadilan.
+(5)14|Pejabat publik yang dengan sengaja melalaikan atau menolak menjalankan tugas sah yang diwajibkan jabatannya.
+(5)15|Pejabat publik yang menyalahgunakan kekuasaan jabatan untuk keuntungan pribadi atau tujuan ilegal (bribery, fraud, extortion, embezzlement, dll.).
+(6)00|Memiliki marijuana tanpa otorisasi, kurang dari atau sama dengan 60 gram (3 packs atau kurang).
+(6)01|Memiliki marijuana tanpa otorisasi, lebih dari 60 gram (lebih dari 3 packs).
+(6)02|Memiliki Schedule II Controlled Substances kurang dari 100 gram (1 pack atau kurang).
+(6)03|Memiliki Schedule II Controlled Substances melebihi 101 gram (lebih dari 1 pack).
+(6)04|Memiliki Schedule Category Controlled Substances sama atau lebih dari 2,000 gram.
+(6)05|Memiliki Schedule Category Controlled Substances sama atau lebih dari 4,000 gram.
+(6)06|Memproduksi atau mencoba memproduksi Schedule Category Controlled Substance (bukti pemrosesan, sintesis kimia, kultivasi, atau persiapan distribusi).
+(6)07A|Secara sadar memiliki, menguasai, atau menyimpan peralatan narkotika (drug paraphernalia) yang dirancang untuk membuat, memproses, menyiapkan, menyuntikkan, atau memasukkan zat terlarang ke tubuh.
+(6)07B|Sama seperti (6)07A, namun dalam keadaan berat (10 item atau lebih); hukuman melalui Court Verdict.
+(6)08|Terbukti memiliki zat terkontrol dengan berat lebih dari 800 gram dan berniat mengedarkannya.
+(6)09|Menjual atau menawarkan untuk menjual zat terlarang kepada orang lain, dan memiliki zat terlarang tersebut.
+(6)10|Secara sadar membawa 101 kg tanaman poppy atau lebih tanpa izin sah. Kepemilikan 100 kg atau kurang bukan pelanggaran pasal ini.
+(6)11|Secara sadar membawa 200 kg tanaman poppy atau lebih, tidak melebihi 300 kg, tanpa izin sah.
+(6)12|Secara sadar membawa 301 kg tanaman poppy atau lebih tanpa izin sah.
+(7)01|Memiliki atau membawa Class 1 Firearm (pistol standar atau handgun) tanpa lisensi atau izin resmi dari negara bagian.
+(7)02|Memiliki atau membawa Class 2 Firearm (shotgun atau rifle) tanpa lisensi atau izin resmi.
+(7)03|Kepemilikan ilegal Class 1 Firearm oleh individu yang dilarang, seperti terpidana felon atau seseorang di bawah batasan hukum senjata api.
+(7)04|Memiliki Class 2 Firearm saat melakukan tindak kejahatan, saat probation/parole, atau dengan niat kriminal.
+(7)05|Kepemilikan Class 3 Firearm, termasuk automatic weapons atau senjata api militer, tanpa federal clearance atau melanggar hukum.
+(7)06|Kepemilikan ilegal senjata api yang dikeluarkan khusus untuk penegak hukum atau personel militer, tanpa otorisasi.
+(7)07|Kepemilikan ilegal baton penegak hukum, yang dibatasi hanya untuk penggunaan tugas resmi.
+(7)08|Kepemilikan ilegal atau penggunaan stun gun atau taser yang hanya untuk penggunaan pemerintah atau penegak hukum.
+(7)09|Memiliki atau menggunakan hardware/software tidak sah untuk membypass batasan pemerintah, pengawasan, atau sistem penegakan hukum.
+(7)10|Memiliki item seperti bom pipa, granat, atau senjata lain yang diklasifikasikan sebagai destructive weapons.
+(7)11|Memiliki atau menggunakan bahan peledak (dinamit, granat, bom pipa) dengan niat menyebabkan kerusakan atau ketakutan.
+(7)12|Memiliki sejumlah kecil thermite atau thermite charge yang tidak dimaksudkan untuk penggunaan jahat.
+(7)13|Memiliki thermite atau thermite charge dengan niat menggunakannya secara ilegal atau menyebabkan kerusakan signifikan.
+(7)14|Gagal memberitahu law enforcement saat menyadari senjata api dicuri atau hilang.
+(7)15|Melepaskan tembakan atau menggunakan senjata api dalam tindakan kriminal, baik penyerangan maupun felony lain.
+(7)16|Menampilkan atau memamerkan senjata api dengan cara mengancam atau ceroboh di depan umum, tanpa pembenaran hukum.
+(7)17|Mengancam orang lain dengan senjata yang bukan senjata api (pisau, benda tumpul) dengan cara mengancam.
+(7)18|Melepaskan tembakan senjata apa pun di lokasi atau dengan cara tidak aman yang tidak dibenarkan oleh self-defense.
+(7)19|Memiliki amunisi (300 Ammo) tanpa lisensi sah, meskipun tidak membawa senjata.
+(7)20|Menjual, memiliki, memberikan, atau mendistribusikan amunisi tanpa izin atau lisensi, jika kurang dari 2000 amunisi.
+(7)21|Menjual senjata api teregulasi [Class 1] tanpa lisensi; tertangkap menjual hingga 10 senjata api.
+(7)22|Menjual senjata api teregulasi [Class 1] tanpa lisensi; tertangkap menjual hingga 5 senjata api.
+(7)23|Menjual senjata api teregulasi [Class 1] tanpa lisensi; tertangkap menjual hingga 2 senjata api.
+(7)27|Menjual senjata api pemerintah yang teregulasi; tertangkap menjual hingga 10 senjata api.
+(7)28|Menjual senjata api pemerintah yang teregulasi; tertangkap menjual hingga 5 senjata api.
+(7)29|Menjual senjata api pemerintah yang teregulasi; tertangkap menjual hingga 2 senjata api.
+(7)30|Menjual senjata terlarang, bahan peledak, atau alat penghancur (destructive devices) tanpa otorisasi.
+(7)31|Merancang, membuat, atau merakit alat penghancur (destructive devices) atau senjata terlarang.
+(7)32|Mengoperasikan atau mempiloti pesawat ke zona militer atau zona terlarang tanpa izin atau otorisasi.
+(7)33|Mengoperasikan pesawat apa pun tanpa memiliki sertifikasi pilot yang diperlukan.
+(7)34|Melakukan penegakan hukum sendiri atau main hakim sendiri, menggunakan kekuatan atau mengejar tersangka tanpa otoritas hukum.
+(7)35|Menyeberang jalan di luar tempat penyeberangan yang ditentukan atau melawan sistem sinyal/lampu lalu lintas.
+(7)36|Memiliki lebih dari delapan (8) pucuk senjata. Indikator: jumlah senjata, distribusi ke geng, pengiriman logistik, aksesori lebih dari 40, pengemasan khusus.
+(7)37|Menggunakan sarana elektronik atau mekanis untuk mendengarkan percakapan pribadi secara rahasia demi tujuan melanggar hukum.
+(7)38|Mencoba melarikan diri dari pemenjaraan yang sah namun tidak berhasil.
+(7)39|Berhasil melarikan diri dari penjara atau penahanan.
+(7)40|Membantu atau memfasilitasi pelarian seseorang dari tahanan yang sah.
+(7)41|Memberikan tempat tinggal, bantuan, atau penyembunyian kepada individu yang diketahui sedang menghindari penangkapan.
+(7)42|Melepaskan tembakan dari kendaraan yang sedang bergerak ke arah orang, rumah, atau ruang berpenghuni.
+(7)43|Memiliki, membawa, atau mengendalikan rompi antipeluru atau pelindung tubuh tanpa izin resmi yang sah (kurang dari 10 unit).
+(7)44|Memiliki, membawa, atau mengendalikan rompi antipeluru atau pelindung tubuh tanpa otorisasi hukum, berjumlah lebih dari 10.
+(7)45|Dengan sengaja memiliki kurang dari dua puluh (20) komponen senjata terlarang tanpa izin atau otorisasi sah.
+(7)46|Dengan sengaja memiliki lebih dari dua puluh (20) unit komponen senjata terlarang atau terkontrol tanpa izin sah.
+(7)47|Dengan sengaja memproduksi atau merakit komponen senjata terlarang atau terkendali tanpa izin hukum.
+(7)48|Memiliki lebih dari 2.000 butir amunisi. Indikator: jumlah, distribusi ke geng, pengiriman logistik, stok grosir, pengemasan khusus.
+(7)49|Secara sadar menggunakan, memasang, melengkapi, atau menembakkan senjata api yang dilengkapi peredam suara tanpa izin sah.
+(8)01|Gagal memasang plat nomor yang valid atau tanda registrasi terbaru, atau menggunakan dokumen registrasi palsu.
+(8)02|Meninggalkan lokasi setelah menyebabkan kerusakan properti atau cedera dalam kecelakaan kendaraan tanpa memberikan identitas atau bantuan.
+(8)04|Menggunakan pesawat untuk menghindari arahan atau pengejaran penegak hukum.
+(8)05|Mengoperasikan sepeda dengan cara sembrono yang membahayakan pejalan kaki atau pengguna jalan lain (contoh: berkendara melawan arus).
+(8)06|Mengemudikan kendaraan dengan sengaja mengabaikan keselamatan orang lain atau properti.
+(8)07|Balapan liar di jalanan, mengemudi dengan kecepatan sangat tinggi, atau bermanuver berbahaya di sekitar pejalan kaki atau lalu lintas.
+(8)08|Menghindari penegak hukum dengan cara yang menunjukkan pengabaian keselamatan secara sengaja (kecepatan sangat tinggi atau zig-zag di tengah lalu lintas).
+(8)09|Menghindari penegak hukum melalui pesawat, drone, atau sarana udara lain yang membahayakan keselamatan publik.
+(8)10|Mengoperasikan kendaraan bermotor atau sepeda di atas trotoar dengan cara yang tidak aman atau tidak diizinkan.
+(8)11|Mendahului kendaraan lain di zona larangan menyalip atau di tikungan tanpa jarak pandang atau sinyal yang tepat.
+(8)12|Melakukan putaran yang tidak diizinkan atau tidak aman (contoh: putar balik di lokasi terlarang) yang membahayakan orang lain.
+(8)13|Mengoperasikan kendaraan melawan arus lalu lintas di jalan dua arah.
+(8)14|Mengoperasikan kendaraan tanpa kehati-hatian terhadap undang-undang lalu lintas sehingga menyebabkan potensi bahaya.
+(8)15|Gagal memberikan prioritas jalan (yield) saat diwajibkan, seperti pada tanda berhenti atau penyeberangan pejalan kaki.
+(8)16|Mengabaikan sinyal lalu lintas, tanda berhenti, atau marka jalan.
+(8)17|Tidak menepi atau tidak memberikan prioritas jalan kepada polisi, pemadam kebakaran, atau ambulans saat lampu/sirine aktif.
+(8)18|Parkir di area terlarang (contoh: jalur pemadam kebakaran, tempat difabel) tanpa izin yang tepat.
+(8)19|Melebihi batas kecepatan yang tertera sebesar 61 KM/H - 80 KM/H.
+(8)20|Melebihi batas kecepatan yang tertera sebesar 81 KM/H - 120 KM/H.
+(8)21|Melebihi batas kecepatan yang tertera sebesar 121 KM/H - 260 KM/H.
+(8)23|Teks di handbook: mengoperasikan kendaraan di bawah pengaruh alkohol atau zat terlarang yang melebihi batas hukum (isinya tidak sesuai nama pasalnya, Driving Without a Valid License).
+(8)24|Mengemudi dalam kondisi terganggu akibat obat-obatan (termasuk obat resep atau zat terlarang).
+(8)25|Mengoperasikan kendaraan pada malam hari atau dalam kondisi jarak pandang rendah tanpa menggunakan lampu depan.
+(8)26|Mengendarai kendaraan yang tidak laik jalan karena cacat mekanis sehingga membahayakan keselamatan publik.
+(8)27|Menggunakan kaca film (window tint) melebihi batas legal 30%.
+(8)28|Mengoperasikan kendaraan dengan modifikasi sangat bising (contoh: knalpot brong) melebihi level desibel yang diizinkan.
+(8)29|Mengorganisir atau berpartisipasi dalam ajang balap liar atau kompetisi kecepatan di jalan umum.
+(8)30|Secara aktif berpartisipasi dalam balapan ilegal antar kendaraan di jalan umum.
+(8)31|Memiliki tabung nitrous oxide untuk peningkatan performa otomotif tanpa otorisasi yang sah.
+(8)32|Mengaktifkan atau menggunakan sistem injeksi nitrous oxide pada kendaraan secara ilegal selama pengoperasian.
+(8)33|Memiliki, memasang, atau mendistribusikan perangkat terlarang untuk melewati pembatas kecepatan pabrik, memanipulasi untuk balapan liar, atau mengganggu kontrol lalu lintas.
+(8)34|Mengoperasikan atau berada di kendaraan bermotor di jalan umum tanpa perlengkapan keselamatan wajib (helmet dan/atau sabuk pengaman).
+(8)35|Menggunakan, mengizinkan, atau menyediakan kendaraan, kapal, atau harta benda pribadi sebagai alat untuk memfasilitasi terjadinya tiga (3) kejahatan atau lebih sedikit.
+(8)36|Menggunakan, mengizinkan, atau menyediakan kendaraan, kapal, atau harta benda pribadi sebagai alat untuk memfasilitasi terjadinya empat (4) kejahatan atau lebih.
+(9)01|Berburu di luar Hunting Area/Zone yang ditetapkan State of San Andreas. Setelah tiga pelanggaran, Hunting License dapat dicabut.
+(9)02|Dengan sengaja memancing, menjebak, memburu, melukai, membunuh, atau menyakiti hewan yang masuk daftar perburuan atau pemancingan terbatas (Blue Shark, Tiger Shark, Sea Turtle, Lion, dll.).
+(9)03|Berburu atau memancing di area publik tanpa lisensi resmi yang dikeluarkan oleh Negara.
+(9)04A|Dengan sengaja menimbulkan bahaya, penderitaan, atau kematian pada hewan lewat penyiksaan, penelantaran, kekerasan, atau pertarungan hewan.
+(9)04B|Penyiksaan yang disengaja, penyiksaan berulang, pertarungan terorganisir, atau tindakan yang mengakibatkan cedera parah atau kematian pada hewan.
+`.trim().split("\n").map(b => { const i = b.indexOf("|"); return [b.slice(0, i), b.slice(i + 1)]; }));
+</script>
 <script>
 const $ = s => document.querySelector(s);
 const jml = {};
@@ -138,16 +776,15 @@ function gambarDaftar(q = "") {
 }
 
 const kunci = id => { const [, t, n, l] = id.match(/\((\d+)\)(\d+)([A-Z]?)/); return t * 1e5 + n * 10 + (l ? l.charCodeAt(0) - 64 : 0); };
-function gambarManual(q = "") {
-  const c = q.toLowerCase(), grup = {};
+function gambarManual() {
+  const grup = {};
   Object.entries(SEMUA)
-    .filter(([id, p]) => (id + " " + p.nama).toLowerCase().includes(c))
     .sort((a, b) => kunci(a[0]) - kunci(b[0]))
     .forEach(e => (grup[e[0].match(/\((\d+)\)/)[1]] ||= []).push(e));
   $("#manual").innerHTML = Object.entries(grup).map(([t, list]) =>
-    `<details${c ? " open" : ""}><summary>${t}. ${JUDUL[t]} (${list.length})</summary>` +
+    `<details open><summary>${t}. ${JUDUL[t]} (${list.length})</summary>` +
     list.map(([id, p]) => `<label class="cek"><input type="checkbox" data-id="${id}"${manual.has(id) ? " checked" : ""}>` +
-      `<span>${id} ${p.nama}<small>${p.cv ? "Court Verdict" : `${rp(p.fine)} · ${p.sentence} ${SATUAN_SENTENCE}`}</small></span></label>`).join("") +
+      `<span>${DESKRIPSI[id] || p.nama}<small>${id} ${p.nama} · ${p.cv ? "Court Verdict" : `${rp(p.fine)} · ${p.sentence} ${SATUAN_SENTENCE}`}</small></span></label>`).join("") +
     `</details>`).join("") || '<p class="empty">Tidak ada yang cocok.</p>';
 }
 
@@ -182,7 +819,6 @@ $("#daftar").addEventListener("input", e => {
   gambarHasil();
 });
 $("#cari").addEventListener("input", e => gambarDaftar(e.target.value));
-$("#cari-pasal").addEventListener("input", e => gambarManual(e.target.value));
 $("#manual").addEventListener("change", e => {
   const id = e.target.dataset.id;
   if (!id) return;
@@ -192,7 +828,7 @@ $("#manual").addEventListener("change", e => {
 $("#reset").addEventListener("click", () => {
   Object.keys(jml).forEach(k => delete jml[k]);
   manual.clear();
-  gambarManual($("#cari-pasal").value);
+  gambarManual();
   gambarDaftar($("#cari").value);
   gambarHasil();
 });
